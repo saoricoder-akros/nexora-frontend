@@ -26,3 +26,6 @@ dist-ssr
 # Env
 .env
 .env.*
+
+# Permitir plantilla de variables de entorno
+!.env.example

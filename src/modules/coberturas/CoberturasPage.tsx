@@ -1,476 +1,497 @@
 import { useMemo, useState } from "react"
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Legend,
-  Pie,
-  PieChart,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts"
-import { Icon, type IconName } from "../../shared/components/Icon"
+import { Icon } from "../../shared/components/Icon"
 import { Button } from "../../shared/components/Button"
 import PageIntro from "../../shared/components/PageIntro"
-import CoverageTooltip from "./components/CoverageTooltip"
 import {
-  coverageZoneData,
-  coverageTechnicians,
-  principalCoverageZones,
+  comparisonMetrics,
+  comparisonValue,
+  geographicCoverageData,
+  type ComparisonMetricKey,
+  type ComparisonProvider,
 } from "./data"
 
+const COVERAGE_SECTIONS = [
+  "Sección 1",
+  "Sección 2",
+  "Sección 3",
+  "Galápagos",
+  "Ver Todas las Zonas",
+]
+
 export default function CoberturasPage() {
-  const [selectedCoverageZones, setSelectedCoverageZones] = useState(
-    principalCoverageZones,
-  )
-  const [coverageTechnician, setCoverageTechnician] = useState(
-    "Todos los técnicos",
-  )
-  const [coverageMetric, setCoverageMetric] = useState<
-    "total" | "breakdown" | "profitability"
-  >("total")
-  const [coverageChart, setCoverageChart] = useState<
-    "ranking" | "composition" | "volume"
-  >("ranking")
+  const [coverageSection, setCoverageSection] = useState("Sección 1")
+  const [coverageProvince, setCoverageProvince] = useState("Guayas")
+  const [coverageCanton, setCoverageCanton] = useState("Empalme")
+  const [cantonSearch, setCantonSearch] = useState("")
+  const [selectedComparisonProviderIds, setSelectedComparisonProviderIds] =
+    useState(["mega", "jaqueline", "akros"])
+  const [comparisonRange, setComparisonRange] = useState<
+    "all" | ComparisonMetricKey
+  >("all")
 
-  const visibleCoverageData = useMemo(
+  const sectionCoverageData = useMemo(
     () =>
-      coverageZoneData
-        .filter(
-          (item) =>
-            selectedCoverageZones.includes(item.zone) &&
-            (coverageTechnician === "Todos los técnicos" ||
-              item.technicians.includes(coverageTechnician)),
-        )
-        .sort((a, b) => {
-          if (coverageChart === "volume") return b.billed - a.billed
-          if (coverageMetric === "profitability") return b.margin - a.margin
-          return b.totalRate - a.totalRate
-        }),
-    [
-      selectedCoverageZones,
-      coverageTechnician,
-      coverageMetric,
-      coverageChart,
-    ],
+      coverageSection === "Ver Todas las Zonas"
+        ? geographicCoverageData
+        : geographicCoverageData.filter(
+            (location) => location.section === coverageSection,
+          ),
+    [coverageSection],
   )
-  const coverageTotals = useMemo(() => {
-    const visits = visibleCoverageData.reduce((sum, item) => sum + item.visits, 0)
-    const billed = visibleCoverageData.reduce((sum, item) => sum + item.billed, 0)
-    const averageRate = visibleCoverageData.length
-      ? visibleCoverageData.reduce((sum, item) => sum + item.totalRate, 0) /
-        visibleCoverageData.length
-      : 0
-    const averageMargin = visibleCoverageData.length
-      ? visibleCoverageData.reduce((sum, item) => sum + item.margin, 0) /
-        visibleCoverageData.length
-      : 0
-    return { visits, billed, averageRate, averageMargin }
-  }, [visibleCoverageData])
+  const coverageProvinces = Array.from(
+    new Set(sectionCoverageData.map((location) => location.province)),
+  )
+  const activeCoverageProvince = coverageProvinces.includes(coverageProvince)
+    ? coverageProvince
+    : coverageProvinces[0]
+  const coverageCantons = sectionCoverageData.filter(
+    (location) =>
+      location.province === activeCoverageProvince &&
+      location.canton.toLowerCase().includes(cantonSearch.toLowerCase()),
+  )
+  const selectedCoverageLocation =
+    sectionCoverageData.find(
+      (location) =>
+        location.province === activeCoverageProvince &&
+        location.canton === coverageCanton,
+    ) ??
+    sectionCoverageData.find(
+      (location) => location.province === activeCoverageProvince,
+    ) ??
+    sectionCoverageData[0]
+  const selectedComparisonProviders = (
+    selectedCoverageLocation?.providers ?? []
+  ).filter((provider) => selectedComparisonProviderIds.includes(provider.id))
+  const visibleComparisonProviders = selectedComparisonProviders.length
+    ? selectedComparisonProviders
+    : (selectedCoverageLocation?.providers ?? []).slice(0, 3)
+  const visibleComparisonMetrics =
+    comparisonRange === "all"
+      ? comparisonMetrics
+      : comparisonMetrics.filter((metric) => metric.key === comparisonRange)
+  const bestComparisonProvider =
+    [...visibleComparisonProviders].sort((first, second) => {
+      const score = (provider: ComparisonProvider) =>
+        comparisonRange === "all"
+          ? provider.mobilization + provider.rates[0] + provider.rates[1]
+          : comparisonValue(provider, comparisonRange)
+      return score(first) - score(second)
+    })[0] ?? null
+  const maxComparisonValue = Math.max(
+    1,
+    ...visibleComparisonProviders.flatMap((provider) =>
+      visibleComparisonMetrics.map((metric) =>
+        comparisonValue(provider, metric.key),
+      ),
+    ),
+  )
 
-  const toggleCoverageZone = (zone: string) => {
-    setSelectedCoverageZones((current) => {
-      if (current.includes(zone)) return current.filter((item) => item !== zone)
-      if (current.length >= 5) return current
-      return [...current, zone]
+  const selectCoverageLocation = (
+    section: string,
+    province: string,
+    canton: string,
+  ) => {
+    const location = geographicCoverageData.find(
+      (item) =>
+        (section === "Ver Todas las Zonas" || item.section === section) &&
+        item.province === province &&
+        item.canton === canton,
+    )
+    setCoverageProvince(province)
+    setCoverageCanton(canton)
+    setCantonSearch("")
+    setSelectedComparisonProviderIds(
+      (location?.providers ?? []).slice(0, 3).map((provider) => provider.id),
+    )
+  }
+
+  const changeCoverageSection = (section: string) => {
+    const firstLocation =
+      section === "Ver Todas las Zonas"
+        ? geographicCoverageData[0]
+        : geographicCoverageData.find((item) => item.section === section)
+    setCoverageSection(section)
+    if (firstLocation) {
+      selectCoverageLocation(
+        section,
+        firstLocation.province,
+        firstLocation.canton,
+      )
+    }
+  }
+
+  const toggleComparisonProvider = (providerId: string) => {
+    setSelectedComparisonProviderIds((current) => {
+      if (current.includes(providerId)) {
+        return current.length === 1
+          ? current
+          : current.filter((id) => id !== providerId)
+      }
+      return current.length >= 3 ? current : [...current, providerId]
     })
   }
 
   return (
-          <section className="content module-content coverage-analysis">
-            <PageIntro
-              kicker="INTELIGENCIA OPERATIVA"
-              title="Análisis de Tarifas por Zona de Cobertura"
-              subtitle="Compara el costo operativo, recargos por traslado y margen de ganancia entre distintas zonas geográficas y sus técnicos asignados."
-              meta={<>
-              <div className="coverage-updated">
-                <span><i /> Datos actualizados</span>
-                <strong>Hoy, 10:42</strong>
-              </div>
-              </>}
-            />
+    <section className="content module-content coverage-comparison-module">
+      <PageIntro
+        className="coverage-comparison-intro"
+        kicker="RED GEOGRÁFICA"
+        title="Zonas de Cobertura"
+        subtitle="Selecciona una región, provincia y cantón para comparar tarifas y movilización entre proveedores disponibles."
+        meta={
+          <div className="coverage-selection-summary">
+            <span>
+              <i /> Selección activa
+            </span>
+            <strong>
+              {selectedCoverageLocation?.canton}, {activeCoverageProvince}
+            </strong>
+          </div>
+        }
+      />
 
-            <section className="coverage-controls-card">
-              <div className="coverage-control-head">
+      <nav className="coverage-section-tabs" aria-label="Secciones regionales">
+        {COVERAGE_SECTIONS.map((section) => (
+          <button
+            key={section}
+            type="button"
+            className={coverageSection === section ? "active" : ""}
+            onClick={() => changeCoverageSection(section)}
+          >
+            {section === "Galápagos" && <Icon name="map" size={14} />}
+            {section}
+            {section !== "Ver Todas las Zonas" && (
+              <span>
+                {
+                  geographicCoverageData.filter(
+                    (item) => item.section === section,
+                  ).length
+                }
+              </span>
+            )}
+          </button>
+        ))}
+      </nav>
+
+      <div className="coverage-comparison-workspace">
+        <section className="coverage-cascade-card">
+          <div className="coverage-cascade-head">
+            <div>
+              <span>NAVEGACIÓN EN CASCADA</span>
+              <strong>Define la ubicación de atención</strong>
+            </div>
+            <span className="coverage-cascade-path">
+              {activeCoverageProvince}
+              <Icon name="chevron" size={11} />
+              {selectedCoverageLocation?.canton}
+            </span>
+          </div>
+
+          <div className="coverage-cascade-columns">
+            <div className="coverage-cascade-step provinces-step">
+              <div className="coverage-step-head">
+                <span>1</span>
                 <div>
-                  <span className="coverage-control-icon">
-                    <Icon name="map" size={17} />
-                  </span>
-                  <div>
-                    <strong>Configura tu análisis</strong>
-                    <span>Selecciona hasta 5 zonas para compararlas</span>
-                  </div>
+                  <strong>Provincias</strong>
+                  <small>{coverageProvinces.length} disponibles</small>
                 </div>
-                <button
-                  type="button"
-                  className="select-principal-zones"
-                  onClick={() => setSelectedCoverageZones(principalCoverageZones)}
-                >
-                  <Icon name="check" size={13} />
-                  Ver todas las zonas principales
-                </button>
               </div>
+              <div className="coverage-step-list">
+                {coverageProvinces.map((province) => {
+                  const provinceLocations = sectionCoverageData.filter(
+                    (item) => item.province === province,
+                  )
+                  return (
+                    <button
+                      key={province}
+                      type="button"
+                      className={activeCoverageProvince === province ? "active" : ""}
+                      onClick={() => {
+                        const first = provinceLocations[0]
+                        if (first)
+                          selectCoverageLocation(
+                            coverageSection,
+                            province,
+                            first.canton,
+                          )
+                      }}
+                    >
+                      <span>
+                        {province}
+                        <small>{provinceLocations.length} cantones</small>
+                      </span>
+                      <Icon name="chevron" size={13} />
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
 
-              <div className="coverage-filter-row">
-                <div className="coverage-zone-filter">
-                  <span className="coverage-filter-label">
-                    ZONAS DE COBERTURA
-                    <small>{selectedCoverageZones.length}/5 seleccionadas</small>
-                  </span>
-                  <div className="coverage-zone-chips">
-                    {coverageZoneData.map((item) => {
-                      const selected = selectedCoverageZones.includes(item.zone)
-                      const disabled = !selected && selectedCoverageZones.length >= 5
-                      return (
-                        <button
-                          key={item.zone}
-                          type="button"
-                          className={selected ? "selected" : ""}
-                          disabled={disabled}
-                          onClick={() => toggleCoverageZone(item.zone)}
-                          title={disabled ? "Puedes comparar hasta 5 zonas" : item.zone}
-                        >
-                          <span style={{ background: item.color }} />
-                          {item.zone}
+            <div className="coverage-cascade-step cantons-step">
+              <div className="coverage-step-head">
+                <span>2</span>
+                <div>
+                  <strong>Cantones</strong>
+                  <small>{activeCoverageProvince}</small>
+                </div>
+              </div>
+              <label className="coverage-canton-search">
+                <Icon name="search" size={13} />
+                <input
+                  value={cantonSearch}
+                  onChange={(event) => setCantonSearch(event.target.value)}
+                  placeholder="Buscar cantón..."
+                />
+              </label>
+              <div className="coverage-step-list">
+                {coverageCantons.map((location) => (
+                  <button
+                    key={location.canton}
+                    type="button"
+                    className={
+                      selectedCoverageLocation?.canton === location.canton
+                        ? "active"
+                        : ""
+                    }
+                    onClick={() =>
+                      selectCoverageLocation(
+                        coverageSection,
+                        location.province,
+                        location.canton,
+                      )
+                    }
+                  >
+                    <span>
+                      {location.canton}
+                      <small>{location.providers.length} proveedores</small>
+                    </span>
+                    {selectedCoverageLocation?.canton === location.canton ? (
+                      <Icon name="check" size={13} />
+                    ) : (
+                      <Icon name="chevron" size={13} />
+                    )}
+                  </button>
+                ))}
+                {coverageCantons.length === 0 && (
+                  <span className="coverage-step-empty">Sin resultados</span>
+                )}
+              </div>
+            </div>
+
+            <div className="coverage-cascade-step providers-step">
+              <div className="coverage-step-head">
+                <span>3</span>
+                <div>
+                  <strong>Proveedores</strong>
+                  <small>Compara hasta 3</small>
+                </div>
+              </div>
+              <div className="coverage-provider-counter">
+                <span>{visibleComparisonProviders.length} seleccionados</span>
+                <small>Comparación automática</small>
+              </div>
+              <div className="coverage-provider-options">
+                {(selectedCoverageLocation?.providers ?? []).map(
+                  (provider, index) => {
+                    const selected = selectedComparisonProviderIds.includes(
+                      provider.id,
+                    )
+                    return (
+                      <button
+                        key={`${provider.id}-${index}`}
+                        type="button"
+                        className={selected ? "selected" : ""}
+                        onClick={() => toggleComparisonProvider(provider.id)}
+                      >
+                        <span className="coverage-provider-check">
                           {selected && <Icon name="check" size={11} />}
-                        </button>
+                        </span>
+                        <span
+                          className={`coverage-compare-avatar avatar-${index + 1}`}
+                        >
+                          {provider.initials}
+                        </span>
+                        <span className="coverage-provider-option-copy">
+                          <strong>{provider.shortName}</strong>
+                          <small>
+                            Movilización ${provider.mobilization.toFixed(2)}
+                          </small>
+                        </span>
+                      </button>
+                    )
+                  },
+                )}
+              </div>
+              <p className="coverage-provider-help">
+                <Icon name="check" size={11} /> Selecciona al menos un proveedor
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section className="coverage-comparison-card">
+          <div className="coverage-comparison-head">
+            <div>
+              <span>COMPARATIVA DE TARIFAS</span>
+              <h2>
+                {selectedCoverageLocation?.canton}, {activeCoverageProvince}
+              </h2>
+            </div>
+            {bestComparisonProvider && (
+              <div className="coverage-recommendation-badge">
+                <span>
+                  <Icon name="check" size={12} />
+                </span>
+                <div>
+                  <small>
+                    MEJOR OPCIÓN (
+                    {comparisonRange === "all"
+                      ? "0–4H"
+                      : comparisonMetrics
+                          .find((metric) => metric.key === comparisonRange)
+                          ?.label.toUpperCase()}
+                    )
+                  </small>
+                  <strong>{bestComparisonProvider.shortName}</strong>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="coverage-range-filter">
+            <span>VISUALIZAR</span>
+            <div>
+              <button
+                type="button"
+                className={comparisonRange === "all" ? "active" : ""}
+                onClick={() => setComparisonRange("all")}
+              >
+                Todos los rangos
+              </button>
+              {comparisonMetrics.map((metric) => (
+                <button
+                  key={metric.key}
+                  type="button"
+                  className={comparisonRange === metric.key ? "active" : ""}
+                  onClick={() => setComparisonRange(metric.key)}
+                >
+                  <i style={{ background: metric.color }} />
+                  {metric.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="coverage-grouped-chart">
+            <div className="coverage-chart-grid">
+              {[100, 75, 50, 25, 0].map((value) => (
+                <i key={value} style={{ bottom: `${value}%` }} />
+              ))}
+            </div>
+            <div className="coverage-chart-provider-groups">
+              {visibleComparisonProviders.map((provider, providerIndex) => (
+                <div
+                  className="coverage-chart-provider"
+                  key={`${provider.id}-${providerIndex}`}
+                >
+                  <div
+                    className={`coverage-chart-bars ${
+                      visibleComparisonMetrics.length === 1 ? "single" : ""
+                    }`}
+                  >
+                    {visibleComparisonMetrics.map((metric) => {
+                      const value = comparisonValue(provider, metric.key)
+                      return (
+                        <div
+                          className="coverage-bar-column"
+                          key={metric.key}
+                          title={`${metric.label}: $${value}`}
+                        >
+                          <span>${value}</span>
+                          <i
+                            style={{
+                              height: `${Math.max(8, (value / maxComparisonValue) * 100)}%`,
+                              background: metric.color,
+                            }}
+                          />
+                        </div>
                       )
                     })}
                   </div>
-                </div>
-                <label className="coverage-technician-filter">
-                  <span className="coverage-filter-label">TÉCNICO ASIGNADO</span>
-                  <span className="coverage-select-wrap">
-                    <Icon name="users" size={15} />
-                    <select
-                      value={coverageTechnician}
-                      onChange={(event) => setCoverageTechnician(event.target.value)}
+                  <div className="coverage-chart-provider-label">
+                    <span
+                      className={`coverage-compare-avatar avatar-${providerIndex + 1}`}
                     >
-                      <option>Todos los técnicos</option>
-                      {coverageTechnicians.map((technician) => (
-                        <option key={technician}>{technician}</option>
-                      ))}
-                    </select>
-                    <Icon name="chevron" size={13} />
-                  </span>
-                </label>
-              </div>
-
-              <div className="coverage-view-controls">
-                <div className="coverage-metric-control">
-                  <span className="coverage-filter-label">MÉTRICA DE TARIFA</span>
-                  <div className="coverage-segmented">
-                    {[
-                      ["total", "Tarifa Total por Visita", "$"],
-                      ["breakdown", "Servicio vs. Traslado", "$"],
-                      ["profitability", "Rentabilidad por Zona", "%"],
-                    ].map(([value, label, unit]) => (
-                      <button
-                        key={value}
-                        type="button"
-                        className={coverageMetric === value ? "active" : ""}
-                        onClick={() =>
-                          setCoverageMetric(
-                            value as "total" | "breakdown" | "profitability",
-                          )
-                        }
-                      >
-                        <span>{label}</span>
-                        <small>{unit}</small>
-                      </button>
-                    ))}
+                      {provider.initials}
+                    </span>
+                    <strong>{provider.shortName}</strong>
                   </div>
                 </div>
-                <div className="coverage-chart-control">
-                  <span className="coverage-filter-label">TIPO DE GRÁFICO</span>
-                  <div className="coverage-chart-options">
-                    {[
-                      ["ranking", "barHorizontal", "Ranking por zona"],
-                      ["composition", "barStack", "Composición de tarifa"],
-                      ["volume", "donut", "Volumen de atención"],
-                    ].map(([value, icon, label]) => (
-                      <button
-                        key={value}
-                        type="button"
-                        className={coverageChart === value ? "active" : ""}
-                        onClick={() =>
-                          setCoverageChart(
-                            value as "ranking" | "composition" | "volume",
-                          )
-                        }
+              ))}
+            </div>
+          </div>
+
+          <div className="coverage-comparison-legend">
+            {visibleComparisonMetrics.map((metric) => (
+              <span key={metric.key}>
+                <i style={{ background: metric.color }} />
+                {metric.label}
+              </span>
+            ))}
+          </div>
+
+          <div className="coverage-quick-table-wrap">
+            <table className="coverage-quick-table">
+              <thead>
+                <tr>
+                  <th>Proveedor / Técnico</th>
+                  <th>Mov.</th>
+                  <th>0–2h</th>
+                  <th>2–4h</th>
+                  <th>4–6h</th>
+                  <th>6–8h</th>
+                  <th>8–10h</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleComparisonProviders.map((provider, index) => (
+                  <tr
+                    key={`${provider.id}-table-${index}`}
+                    className={bestComparisonProvider?.id === provider.id ? "best" : ""}
+                  >
+                    <td>
+                      <span
+                        className={`coverage-compare-avatar avatar-${index + 1}`}
                       >
-                        <Icon name={icon as IconName} size={16} />
-                        <span>{label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            {visibleCoverageData.length ? (
-              <>
-                <div className="coverage-kpis">
-                  <article>
-                    <span className="coverage-kpi-icon blue"><Icon name="dollar" size={18} /></span>
-                    <div><span>Tarifa promedio</span><strong>${coverageTotals.averageRate.toFixed(0)}</strong><small>por visita técnica</small></div>
-                  </article>
-                  <article>
-                    <span className="coverage-kpi-icon green"><Icon name="layers" size={18} /></span>
-                    <div><span>Margen promedio</span><strong>{coverageTotals.averageMargin.toFixed(1)}%</strong><small>en zonas seleccionadas</small></div>
-                  </article>
-                  <article>
-                    <span className="coverage-kpi-icon violet"><Icon name="users" size={18} /></span>
-                    <div><span>Atenciones</span><strong>{coverageTotals.visits}</strong><small>últimos 30 días</small></div>
-                  </article>
-                  <article>
-                    <span className="coverage-kpi-icon amber"><Icon name="truck" size={18} /></span>
-                    <div><span>Facturación analizada</span><strong>${(coverageTotals.billed / 1000).toFixed(1)}K</strong><small>muestra operativa</small></div>
-                  </article>
-                </div>
-
-                <div className="coverage-analysis-grid">
-                  <section className="coverage-chart-card">
-                    <div className="coverage-chart-head">
-                      <div>
-                        <span>COMPARATIVO GEOGRÁFICO</span>
-                        <h2>
-                          {coverageChart === "ranking"
-                            ? coverageMetric === "profitability"
-                              ? "Ranking de rentabilidad por zona"
-                              : "Ranking de tarifa total por visita"
-                            : coverageChart === "composition"
-                              ? "Composición de tarifa por zona"
-                              : "Participación en la facturación total"}
-                        </h2>
-                      </div>
-                      {coverageChart !== "volume" && (
-                        <div className="coverage-standard-legend">
-                          <i />
-                          {coverageMetric === "profitability" && coverageChart === "ranking"
-                            ? "Margen objetivo (30%)"
-                            : "Tarifa estándar de cobertura ($95)"}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className={`coverage-chart-area chart-${coverageChart}`}>
-                      {coverageChart === "ranking" && (
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart
-                            data={visibleCoverageData}
-                            layout="vertical"
-                            margin={{ top: 12, right: 38, bottom: 8, left: 16 }}
-                          >
-                            <CartesianGrid stroke="#E2E8F0" strokeDasharray="3 4" horizontal={false} />
-                            <XAxis
-                              type="number"
-                              tick={{ fill: "#94A3B8", fontSize: 9 }}
-                              axisLine={false}
-                              tickLine={false}
-                              tickFormatter={(value) =>
-                                coverageMetric === "profitability" ? `${value}%` : `$${value}`
-                              }
-                              domain={[0, coverageMetric === "profitability" ? 50 : 140]}
-                            />
-                            <YAxis
-                              type="category"
-                              dataKey="zone"
-                              width={92}
-                              tick={{ fill: "#334155", fontSize: 9, fontWeight: 600 }}
-                              axisLine={false}
-                              tickLine={false}
-                            />
-                            <Tooltip cursor={{ fill: "#F8FAFC" }} content={<CoverageTooltip />} />
-                            <ReferenceLine
-                              x={coverageMetric === "profitability" ? 30 : 95}
-                              stroke={coverageMetric === "profitability" ? "#16A34A" : "#F59E0B"}
-                              strokeDasharray="5 5"
-                              strokeWidth={1.5}
-                            />
-                            <Bar
-                              dataKey={coverageMetric === "profitability" ? "margin" : "totalRate"}
-                              radius={[0, 6, 6, 0]}
-                              barSize={24}
-                            >
-                              {visibleCoverageData.map((item) => (
-                                <Cell
-                                  key={item.zone}
-                                  fill={
-                                    coverageMetric === "profitability"
-                                      ? item.margin >= 30
-                                        ? "#16A34A"
-                                        : item.margin >= 20
-                                          ? "#F59E0B"
-                                          : "#EF4444"
-                                      : item.color
-                                  }
-                                />
-                              ))}
-                            </Bar>
-                          </BarChart>
-                        </ResponsiveContainer>
-                      )}
-
-                      {coverageChart === "composition" && (
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart
-                            data={visibleCoverageData}
-                            layout="vertical"
-                            margin={{ top: 12, right: 38, bottom: 8, left: 16 }}
-                          >
-                            <CartesianGrid stroke="#E2E8F0" strokeDasharray="3 4" horizontal={false} />
-                            <XAxis
-                              type="number"
-                              domain={[0, 140]}
-                              tick={{ fill: "#94A3B8", fontSize: 9 }}
-                              axisLine={false}
-                              tickLine={false}
-                              tickFormatter={(value) => `$${value}`}
-                            />
-                            <YAxis
-                              type="category"
-                              dataKey="zone"
-                              width={92}
-                              tick={{ fill: "#334155", fontSize: 9, fontWeight: 600 }}
-                              axisLine={false}
-                              tickLine={false}
-                            />
-                            <Tooltip cursor={{ fill: "#F8FAFC" }} content={<CoverageTooltip />} />
-                            <Legend
-                              iconType="circle"
-                              iconSize={7}
-                              wrapperStyle={{ fontSize: 9, color: "#64748B" }}
-                              formatter={(value) => value === "baseRate" ? "Tarifa base" : "Recargo por traslado"}
-                            />
-                            <ReferenceLine x={95} stroke="#F59E0B" strokeDasharray="5 5" strokeWidth={1.5} />
-                            <Bar dataKey="baseRate" stackId="rate" fill="#2563EB" barSize={24} radius={[5, 0, 0, 5]} />
-                            <Bar dataKey="surcharge" stackId="rate" fill="#F59E0B" barSize={24} radius={[0, 5, 5, 0]} />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      )}
-
-                      {coverageChart === "volume" && (
-                        <div className="coverage-donut-layout">
-                          <div className="coverage-donut-chart">
-                            <ResponsiveContainer width="100%" height="100%">
-                              <PieChart>
-                                <Tooltip content={<CoverageTooltip />} />
-                                <Pie
-                                  data={visibleCoverageData}
-                                  dataKey="billed"
-                                  nameKey="zone"
-                                  innerRadius={78}
-                                  outerRadius={116}
-                                  paddingAngle={3}
-                                  stroke="none"
-                                >
-                                  {visibleCoverageData.map((item) => (
-                                    <Cell key={item.zone} fill={item.color} />
-                                  ))}
-                                </Pie>
-                              </PieChart>
-                            </ResponsiveContainer>
-                            <div className="coverage-donut-total">
-                              <span>Facturación total</span>
-                              <strong>${(coverageTotals.billed / 1000).toFixed(1)}K</strong>
-                              <small>últimos 30 días</small>
-                            </div>
-                          </div>
-                          <div className="coverage-donut-legend">
-                            {visibleCoverageData.map((item) => (
-                              <div key={item.zone}>
-                                <i style={{ background: item.color }} />
-                                <span>{item.zone}<small>{item.visits} atenciones</small></span>
-                                <strong>
-                                  {((item.billed / coverageTotals.billed) * 100).toFixed(1)}%
-                                </strong>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                    <div className="coverage-chart-foot">
-                      <span>
-                        <Icon name="eye" size={13} />
-                        Pasa el cursor sobre una zona para ver el detalle operativo.
+                        {provider.initials}
                       </span>
-                      <span>{visibleCoverageData.length} zonas comparadas</span>
-                    </div>
-                  </section>
+                      <strong>{provider.shortName}</strong>
+                      {bestComparisonProvider?.id === provider.id && (
+                        <small>Óptimo</small>
+                      )}
+                    </td>
+                    <td>${provider.mobilization}</td>
+                    {provider.rates.map((rate, rateIndex) => (
+                      <td key={rateIndex}>${rate}</td>
+                    ))}
+                    </tr>
+                  ))}
+                </tbody>
+            </table>
+          </div>
 
-                  <aside className="coverage-insights-card">
-                    <div className="coverage-insights-head">
-                      <span className="coverage-insight-icon"><Icon name="note" size={17} /></span>
-                      <div>
-                        <span>LECTURA EJECUTIVA</span>
-                        <h2>Hallazgos del análisis</h2>
-                      </div>
-                    </div>
-                    <div className="coverage-insight-alert">
-                      <span>!</span>
-                      <div>
-                        <strong>Atención en costos de traslado</strong>
-                        <p>
-                          {visibleCoverageData.filter((item) => item.totalRate > 95).length} zonas
-                          superan la tarifa estándar de $95 por visita.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="coverage-insight-list">
-                      {[...visibleCoverageData]
-                        .sort((a, b) => b.totalRate - a.totalRate)
-                        .slice(0, 3)
-                        .map((item, index) => (
-                          <article key={item.zone}>
-                            <span className="coverage-rank">{index + 1}</span>
-                            <div>
-                              <strong>{item.zone}</strong>
-                              <span>{item.technicians.join(" · ")}</span>
-                              <div className="coverage-mini-bar">
-                                <i style={{ width: `${(item.totalRate / 140) * 100}%`, background: item.color }} />
-                              </div>
-                            </div>
-                            <span className="coverage-zone-value">
-                              ${item.totalRate}
-                              <small>{item.margin}% margen</small>
-                            </span>
-                          </article>
-                        ))}
-                    </div>
-                    <div className="coverage-recommendation">
-                      <span><Icon name="check" size={13} /></span>
-                      <p>
-                        <strong>Recomendación</strong>
-                        Revisa rutas compartidas en zonas con recargos mayores a
-                        $25 para proteger el margen operativo.
-                      </p>
-                    </div>
-                  </aside>
-                </div>
-              </>
-            ) : (
-              <div className="coverage-empty-state">
-                <span><Icon name="map" size={24} /></span>
-                <strong>No hay zonas para comparar</strong>
-                <p>
-                  Selecciona al menos una zona de cobertura o cambia el filtro de
-                  técnico para visualizar tarifas y rentabilidad.
-                </p>
-                <Button onClick={() => {
-                  setSelectedCoverageZones(principalCoverageZones)
-                  setCoverageTechnician("Todos los técnicos")
-                }}>
-                  <Icon name="plus" size={15} />
-                  Ver zonas principales
-                </Button>
-              </div>
-            )}
-          </section>
+          <div className="coverage-comparison-footer">
+            <span>
+              <Icon name="note" size={13} />
+              La recomendación considera movilización y rango seleccionado.
+            </span>
+            <Button>
+              <Icon name="check" size={14} /> Asignar proveedor óptimo{" "}
+              <span>→</span>
+            </Button>
+          </div>
+        </section>
+      </div>
+    </section>
   )
 }
